@@ -16,6 +16,8 @@ set(CMAKE_PREFIX_PATH /usr/local/asio)
 # Ищем необходимые библиотеки
 find_package(Boost REQUIRED)
 find_package(GTest REQUIRED)
+find_package(Python3 REQUIRED)
+find_program(WGET_EXECUTABLE wget REQUIRED)
 file(GLOB HEADER_FILES "${CMAKE_SOURCE_DIR}/include/*.hpp")
 
 
@@ -51,3 +53,4 @@ target_link_libraries(unit_tests PRIVATE ${PROJECT_NAME}_imp GTest::GTest GTest:
 # Включаем тестирование
 enable_testing()
 add_test(NAME Tests COMMAND unit_tests)
+add_test(NAME ProxyIntegration COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/test.py" "$<TARGET_FILE:AsyncHttpProxy>" "${WGET_EXECUTABLE}")
