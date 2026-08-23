@@ -39,7 +39,7 @@ TEST(iterHeaders, SingleHeader)
     });
 
     ASSERT_EQ(headers.size(), 1);
-    EXPECT_EQ(headers[0].first, "Host");
+    EXPECT_EQ(headers[0].first, "host");
     EXPECT_EQ(headers[0].second, "example.com");
 }
 
@@ -53,9 +53,9 @@ TEST(iterHeaders, MultipleHeaders)
     });
 
     ASSERT_EQ(headers.size(), 2);
-    EXPECT_EQ(headers[0].first, "Content-Type");
+    EXPECT_EQ(headers[0].first, "content-type");
     EXPECT_EQ(headers[0].second, "text/plain");
-    EXPECT_EQ(headers[1].first, "Content-Length");
+    EXPECT_EQ(headers[1].first, "content-length");
     EXPECT_EQ(headers[1].second, "16");
 }
 
@@ -69,9 +69,9 @@ TEST(iterHeaders, MultipleSameHeaders)
     });
 
     ASSERT_EQ(headers.size(), 2);
-    EXPECT_EQ(headers[0].first, "X-Test");
+    EXPECT_EQ(headers[0].first, "x-test");
     EXPECT_EQ(headers[0].second, "first");
-    EXPECT_EQ(headers[1].first, "X-Test");
+    EXPECT_EQ(headers[1].first, "x-test");
     EXPECT_EQ(headers[1].second, "second");
 }
 

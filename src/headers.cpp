@@ -1,6 +1,8 @@
 #include "headers.h"
 
+#include <charconv>
 #include <ranges>
+#include <string>
 #include <string_view>
 
 using namespace std::string_view_literals;
@@ -28,8 +30,22 @@ void iterHeaders(std::string_view req, Callback&& callback)
         if (colon_position == std::string_view::npos)
             continue;
 
-        const std::string_view name = header_view.substr(0, colon_position);
+        std::string_view name_view = header_view.substr(0, colon_position);
         std::string_view value = header_view.substr(colon_position + 1);
+
+        while (!name_view.empty() && (name_view.front() == ' ' || name_view.front() == '\t'))
+            name_view.remove_prefix(1);
+
+        while (!name_view.empty() && (name_view.back() == ' ' || name_view.back() == '\t'))
+            name_view.remove_suffix(1);
+
+        std::string name(name_view);
+
+        for (char& character : name)
+        {
+            if (character >= 'A' && character <= 'Z')
+                character += 'a' - 'A';
+        }
 
         while (!value.empty() && (value.front() == ' ' || value.front() == '\t'))
             value.remove_prefix(1);
@@ -47,7 +63,7 @@ std::pair<std::string, std::string> findHostPort(std::string_view req)
 
     iterHeaders(req, [&host_port](const std::string_view name, std::string_view value)
     {
-        if (name != "Host")
+        if (name != "host")
             return;
 
         const size_t colon_position = value.find(':');
@@ -59,8 +75,17 @@ std::pair<std::string, std::string> findHostPort(std::string_view req)
             return;
         }
 
-        host_port.first = value.substr(0, colon_position);
-        host_port.second = value.substr(colon_position + 1);
+        const std::string_view host = value.substr(0, colon_position);
+        const std::string_view port = value.substr(colon_position + 1);
+
+        uint16_t port_number = 0;
+        const auto [end, error] = std::from_chars(port.begin(), port.end(), port_number);
+
+        if (error != std::errc{} || end != port.end() || port_number == 0)
+            return;
+
+        host_port.first = host;
+        host_port.second = port;
     });
 
     return host_port;
@@ -72,12 +97,20 @@ std::optional<size_t> findContentLength(std::string_view rsp)
 
     iterHeaders(rsp, [&content_length](const std::string_view name, const std::string_view value)
     {
-        if (name != "Content-Length")
+        if (name != "content-length")
             return;
 
         try
         {
-            content_length = std::stoull(std::string(value));
+            const auto parsed_content_length = std::stoull(std::string(value));
+
+            if (parsed_content_length > max_content_length)
+            {
+                content_length = std::nullopt;
+                return;
+            }
+
+            content_length = parsed_content_length;
         }
         catch (const std::exception&)
         {
