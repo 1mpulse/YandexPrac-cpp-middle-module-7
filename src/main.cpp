@@ -9,6 +9,11 @@
 
 #include <string_view>
 #include <iostream>
+#include <algorithm>
+#include <array>
+#include <format>
+#include <print>
+#include <stdexcept>
 
 using boost::asio::io_service;
 using boost::asio::co_spawn;
@@ -27,7 +32,86 @@ constexpr std::string_view delimiter = "\r\n\r\n";
 
 awaitable<void> session(tcp::socket client_socket, io_service& io_service)
 {
-  // code here
+    tcp::socket site_socket(io_service);
+
+    try
+    {
+        std::string client_headers;
+
+        co_await async_read_until(client_socket, dynamic_buffer(client_headers), delimiter, use_awaitable);
+
+        auto [host, port] = findHostPort(client_headers);
+
+        if (host.empty())
+        {
+            throw std::runtime_error("Host header invalid");
+        }
+
+        tcp::resolver resolver(io_service);
+
+        auto endpoints = co_await resolver.async_resolve(host, port, use_awaitable);
+
+        co_await boost::asio::async_connect(site_socket, endpoints, use_awaitable);
+
+        co_await boost::asio::async_write(site_socket, buffer(client_headers), use_awaitable);
+
+        std::string site_response;
+
+        co_await async_read_until(site_socket, dynamic_buffer(site_response), delimiter, use_awaitable);
+
+        std::optional<size_t> content_length = findContentLength(site_response);
+        size_t body_size = content_length.value_or(0);
+
+        size_t headers_end = site_response.find(delimiter) + delimiter.size();
+        size_t received_body_size = site_response.size() - headers_end;
+
+        co_await boost::asio::async_write(client_socket, buffer(site_response), use_awaitable);
+
+        size_t remaining_body_size = 0;
+
+        if (body_size > received_body_size)
+        {
+            remaining_body_size = body_size - received_body_size;
+        }
+
+        std::array<char, 8192> body_buffer{};
+
+        while (remaining_body_size > 0)
+        {
+            size_t part_size = std::min(remaining_body_size, body_buffer.size());
+
+            // size_t read_size = co_await boost::asio::async_read(site_socket, buffer(body_buffer.data(), part_size), use_awaitable);
+            size_t read_size = co_await boost::asio::async_read(
+                site_socket, buffer(body_buffer.data(), part_size),
+                transfer_at_least(1), use_awaitable);
+
+            co_await boost::asio::async_write(client_socket, buffer(body_buffer.data(), read_size), use_awaitable);
+
+            remaining_body_size -= read_size;
+        }
+    }
+    catch (const std::exception& e)
+    {
+        // std::cerr << "Session exception: " << e.what() << std::endl;
+        std::string message = std::format("Session exception: {}", e.what());
+        std::println(stderr, "{}", message);
+    }
+
+    error_code ec;
+
+    if (error_code site_close_error = site_socket.close(ec))
+    {
+        // std::cerr << "Site error: " << site_close_error.message() << std::endl;
+        std::println(stderr, "Site error: {}", site_close_error.message());
+    }
+
+    if (error_code client_close_error = client_socket.close(ec))
+    {
+        // std::cerr << "Client error: " << client_close_error.message() << std::endl;
+        std::println(stderr, "Client error: {}", client_close_error.message());
+    }
+
+    co_return;
 }
 
 class Server
@@ -47,7 +131,12 @@ private:
     acceptor_.async_accept(socket_,
       [this](error_code ec)
       {
-        // code here
+          if (!ec)
+          {
+            co_spawn(io_service_, session(std::move(socket_), io_service_), boost::asio::detached);
+          }
+
+          do_accept();
       }
     );
   }
